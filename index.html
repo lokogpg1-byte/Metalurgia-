@@ -213,4 +213,134 @@ $("arquivo").addEventListener("change", async evento => {
 mostrar();
 </script>
 </body>
+  <section id="regras-pcp" style="background:white;padding:16px;margin:15px;border-radius:8px">
+  <h2>Consultar regras por grau</h2>
+
+  <label for="arquivoRegras">Selecionar Excel de regras</label>
+  <input id="arquivoRegras" type="file" accept=".xlsx,.xls">
+
+  <p>
+    <small>
+      Use a primeira aba da planilha, com os cabeçalhos na terceira linha.
+      Uma nova importação substitui as regras anteriores.
+    </small>
+  </p>
+
+  <label for="buscaRegra">Digite o grau</label>
+  <input id="buscaRegra" type="search" placeholder="Exemplo: 2450">
+
+  <div id="resultadoRegra"></div>
+</section>
+
+<script>
+(function () {
+  const chaveRegras = "pcp_regras_v1";
+  const arquivo = document.getElementById("arquivoRegras");
+  const busca = document.getElementById("buscaRegra");
+  const resultado = document.getElementById("resultadoRegra");
+  let regras = [];
+
+  try {
+    const salvas = JSON.parse(localStorage.getItem(chaveRegras) || "[]");
+    if (Array.isArray(salvas)) regras = salvas;
+  } catch (erro) {
+    alert("Não foi possível carregar as regras salvas.");
+  }
+
+  function mostrar() {
+    resultado.replaceChildren();
+    const grau = busca.value.trim();
+
+    if (!regras.length) {
+      resultado.textContent = "Importe a planilha de regras para começar.";
+      return;
+    }
+    if (!grau) {
+      resultado.textContent = "Digite um grau para consultar.";
+      return;
+    }
+
+    const encontrados = regras.filter(item =>
+      String(item[0] ?? "").trim() === grau
+    );
+
+    if (!encontrados.length) {
+      resultado.textContent = "Grau não encontrado.";
+      return;
+    }
+
+    encontrados.forEach(item => {
+      const caixa = document.createElement("div");
+      caixa.style.cssText = "margin-top:15px;padding:12px;background:#f1f5f9";
+
+      item.forEach((valor, indice) => {
+        if (indice >= nomes.length) return;
+        const linha = document.createElement("p");
+        const titulo = document.createElement("strong");
+        titulo.textContent = nomes[indice] + ": ";
+        linha.appendChild(titulo);
+        linha.appendChild(document.createTextNode(String(valor ?? "")));
+        caixa.appendChild(linha);
+      });
+
+      resultado.appendChild(caixa);
+    });
+  }
+
+  const nomes = [
+    "Grau", "Mistura", "Troca no voo — início", "Troca no voo — final",
+    "Troca de tubo programada", "Troca de largura", "MLV corta",
+    "Enfornamento a quente", "Máximo por distribuidor — MCC 2 e 3",
+    "Máximo por distribuidor — MCC 4", "Máximo por sequência — MCC 2 e 3",
+    "Máximo por sequência — MCC 4", "Mínimo por distribuidor",
+    "Primeiras corridas no distribuidor", "Exclusivo MCC 4",
+    "Exclusivo MCC 2 e 3", "Distribuidor especial",
+    "Preferência de partida e troca no voo", "Observações 1", "Observações 2"
+  ];
+
+  arquivo.addEventListener("change", async function () {
+    if (!arquivo.files.length) return;
+
+    try {
+      if (typeof XLSX === "undefined") {
+        throw new Error("A biblioteca de Excel não carregou. Confira a internet.");
+      }
+
+      const pasta = XLSX.read(await arquivo.files[0].arrayBuffer());
+      if (!pasta.SheetNames.length) throw new Error("O arquivo não contém abas.");
+
+      const linhas = XLSX.utils.sheet_to_json(
+        pasta.Sheets[pasta.SheetNames[0]],
+        { header: 1, defval: "", raw: false }
+      );
+
+      const cabecalhos = linhas[2] || [];
+      const primeiro = String(cabecalhos[0] || "").trim().toLowerCase();
+      if (primeiro !== "grau") {
+        throw new Error("Não encontrei 'Grau' na primeira coluna da terceira linha.");
+      }
+
+      const novas = linhas.slice(3).filter(linha =>
+        String(linha[0] ?? "").trim() !== ""
+      );
+      if (!novas.length) throw new Error("Não encontrei regras abaixo dos cabeçalhos.");
+
+      if (!confirm("Importar " + novas.length +
+        " regra(s) e substituir as regras anteriores?")) return;
+
+      localStorage.setItem(chaveRegras, JSON.stringify(novas));
+      regras = novas;
+      mostrar();
+      alert("Regras importadas com sucesso!");
+    } catch (erro) {
+      alert("Não foi possível importar as regras: " + erro.message);
+    } finally {
+      arquivo.value = "";
+    }
+  });
+
+  busca.addEventListener("input", mostrar);
+  mostrar();
+})();
+</script>
 </html>
