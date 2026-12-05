@@ -62,6 +62,224 @@ A importação substitui os dados atuais após confirmação.</small></p>
 navegador pode apagá-los.</small></p>
 </section>
 </main>
+<section id="comparacao-aplicacao"> 
+  <h2>Comparar placa e item</h2>
+
+  <p>
+    Preencha os dados da placa em estoque e do item virtual.
+    Esta comparação ainda não está ligada automaticamente às planilhas.
+  </p>
+
+  <form id="formComparacao">
+    <h3>Placa em estoque</h3>
+
+    <label>
+      Largura real da placa (mm)
+      <input id="cmpLarguraPlaca" type="text"
+             inputmode="decimal" placeholder="Ex.: 1540" required>
+    </label>
+
+    <label>
+      Peso real da placa (t)
+      <input id="cmpPesoReal" type="text"
+             inputmode="decimal" placeholder="Ex.: 25,58" required>
+    </label>
+
+    <h3>Item virtual</h3>
+
+    <label>
+      Largura da placa do item (mm)
+      <input id="cmpLarguraItem" type="text"
+             inputmode="decimal" placeholder="Ex.: 1550" required>
+    </label>
+
+    <label>
+      Espessura da placa do item (mm)
+      <input id="cmpEspessuraItem" type="text"
+             inputmode="decimal" placeholder="Ex.: 257" required>
+    </label>
+
+    <label>
+      Comprimento da placa do item (mm)
+      <input id="cmpComprimentoItem" type="text"
+             inputmode="decimal" placeholder="Ex.: 8501" required>
+    </label>
+
+    <label>
+      Largura da BQ (mm)
+      <input id="cmpLarguraBQ" type="text"
+             inputmode="decimal" placeholder="Ex.: 1500" required>
+    </label>
+
+    <label>
+      Tonelagem mínima da BQ (t)
+      <input id="cmpMinBQ" type="text"
+             inputmode="decimal" placeholder="Ex.: 10" required>
+    </label>
+
+    <label>
+      Tonelagem máxima da BQ (t)
+      <input id="cmpMaxBQ" type="text"
+             inputmode="decimal" placeholder="Ex.: 14" required>
+    </label>
+
+    <label>
+      Rendimento da OV e do fluxo (%)
+      <input id="cmpRendimento" type="text"
+             inputmode="decimal" placeholder="Ex.: 95" required>
+    </label>
+
+    <label for="cmpMultiplicador">
+      Faixa da BQ para comparação com a placa
+    </label>
+    <select id="cmpMultiplicador" required
+            style="width:100%;padding:10px;margin-top:5px">
+      <option value="">Selecione após avaliação</option>
+      <option value="1">Usar faixa informada × 1</option>
+      <option value="2">Usar faixa informada × 2</option>
+    </select>
+
+    <p>
+      <small>
+        Confirme o ajuste da faixa conforme a avaliação do item.
+        O painel não identifica automaticamente a bobina dividida.
+      </small>
+    </p>
+
+    <button type="submit">Calcular comparação</button>
+  </form>
+
+  <div id="resultadoComparacao" role="status"></div>
+</section>
+
+<script>
+(function () {
+  "use strict";
+
+  const form = document.getElementById("formComparacao");
+  const resultado = document.getElementById("resultadoComparacao");
+
+  function lerNumero(id) {
+    const texto = document.getElementById(id).value.trim()
+      .replace(",", ".");
+
+    if (!/^\d+(\.\d+)?$/.test(texto)) return NaN;
+    return Number(texto);
+  }
+
+  function formatar(valor) {
+    return valor.toLocaleString("pt-BR", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
+    });
+  }
+
+  // Evita deixar um resultado antigo visível após alterar os dados.
+  form.addEventListener("input", function () {
+    resultado.replaceChildren();
+  });
+
+  form.addEventListener("submit", function (evento) {
+    evento.preventDefault();
+    resultado.replaceChildren();
+
+    const larguraPlaca = lerNumero("cmpLarguraPlaca");
+    const pesoReal = lerNumero("cmpPesoReal");
+    const larguraItem = lerNumero("cmpLarguraItem");
+    const espessuraItem = lerNumero("cmpEspessuraItem");
+    const comprimentoItem = lerNumero("cmpComprimentoItem");
+    const larguraBQ = lerNumero("cmpLarguraBQ");
+    const minBQ = lerNumero("cmpMinBQ");
+    const maxBQ = lerNumero("cmpMaxBQ");
+    const rendimento = lerNumero("cmpRendimento");
+    const multiplicador = Number(
+      document.getElementById("cmpMultiplicador").value
+    );
+
+    const valores = [
+      larguraPlaca, pesoReal, larguraItem, espessuraItem,
+      comprimentoItem, larguraBQ, minBQ, maxBQ, rendimento
+    ];
+
+    if (valores.some(valor => !Number.isFinite(valor) || valor <= 0)) {
+      resultado.textContent =
+        "Confira os valores: informe números maiores que zero.";
+      return;
+    }
+
+    if (minBQ > maxBQ) {
+      resultado.textContent =
+        "A tonelagem mínima da BQ não pode ser maior que a máxima.";
+      return;
+    }
+
+    if (rendimento > 100) {
+      resultado.textContent =
+        "Informe o rendimento em percentual entre 0 e 100.";
+      return;
+    }
+
+    if (multiplicador !== 1 && multiplicador !== 2) {
+      resultado.textContent =
+        "Selecione como a faixa da BQ será comparada.";
+      return;
+    }
+
+    const pesoTeorico =
+      (larguraItem / 1000) *
+      (espessuraItem / 1000) *
+      (comprimentoItem / 1000) *
+      7.607;
+
+    const larguraMin = larguraBQ - 30;
+    const larguraMax = larguraBQ + 110;
+
+    const larguraAtende =
+      larguraPlaca >= larguraMin && larguraPlaca <= larguraMax;
+
+    const pesoAposRendimento = pesoReal * rendimento / 100;
+    const faixaMin = minBQ * multiplicador;
+    const faixaMax = maxBQ * multiplicador;
+
+    const pesoAtende =
+      pesoAposRendimento >= faixaMin &&
+      pesoAposRendimento <= faixaMax;
+
+    const linhas = [
+      "Peso teórico da placa do item: " + formatar(pesoTeorico) + " t",
+      "Faixa de largura permitida: " +
+        formatar(larguraMin) + " a " + formatar(larguraMax) + " mm",
+      "Largura da placa: " + formatar(larguraPlaca) +
+        " mm — " + (larguraAtende ? "ATENDE" : "NÃO ATENDE"),
+      "Peso real da placa: " + formatar(pesoReal) + " t",
+      "Rendimento informado: " + formatar(rendimento) + "%",
+      "Peso após rendimento: " + formatar(pesoAposRendimento) + " t",
+      "Faixa da BQ informada: " +
+        formatar(minBQ) + " a " + formatar(maxBQ) + " t",
+      "Faixa para comparação × " + multiplicador + ": " +
+        formatar(faixaMin) + " a " + formatar(faixaMax) + " t",
+      "Resultado do peso: " + (pesoAtende ? "ATENDE" : "NÃO ATENDE")
+    ];
+
+    const titulo = document.createElement("h3");
+    titulo.textContent = "Resultado da comparação";
+    resultado.appendChild(titulo);
+
+    linhas.forEach(function (texto) {
+      const linha = document.createElement("p");
+      linha.textContent = texto;
+      resultado.appendChild(linha);
+    });
+
+    const aviso = document.createElement("p");
+    aviso.textContent =
+      "Esta tela verifica apenas largura e peso. " +
+      "A aplicação também depende da avaliação de grau, família, " +
+      "química, comprimento, espessura e demais requisitos.";
+    resultado.appendChild(aviso);
+  });
+})();
+</script>
 
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <script>
