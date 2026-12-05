@@ -119,8 +119,7 @@ function mostrar() {
 }
 
 $("busca").addEventListener("input", mostrar);
-
-$("formulario").addEventListener("submit", evento => {
+8("submit", evento => {
   evento.preventDefault();
   const placa = {
     grau: $("grau").value.trim(),
@@ -213,6 +212,293 @@ $("arquivo").addEventListener("change", async evento => {
 mostrar();
 </script>
 </body>
+  <!-- INÍCIO: importação das três planilhas do PCP -->
+<section id="pcp-importacoes">
+  <h2>Importar planilhas do PCP</h2>
+
+  <p>
+    Selecione os arquivos exportados do SAP ou Access.
+    A prévia mostra a primeira aba de cada arquivo.
+  </p>
+
+  <div class="pcp-importacao">
+    <label for="pcp-arquivo-vazamento">
+      <strong>1. Planilha de vazamento</strong>
+    </label>
+    <input
+      id="pcp-arquivo-vazamento"
+      type="file"
+      accept=".xlsx,.xls"
+    >
+    <p id="pcp-status-vazamento" role="status">
+      Nenhum arquivo carregado.
+    </p>
+    <div id="pcp-previa-vazamento" class="pcp-previa"></div>
+  </div>
+
+  <div class="pcp-importacao">
+    <label for="pcp-arquivo-estoque">
+      <strong>2. Estoque de placas</strong>
+    </label>
+    <input
+      id="pcp-arquivo-estoque"
+      type="file"
+      accept=".xlsx,.xls"
+    >
+    <p id="pcp-status-estoque" role="status">
+      Nenhum arquivo carregado.
+    </p>
+    <div id="pcp-previa-estoque" class="pcp-previa"></div>
+  </div>
+
+  <div class="pcp-importacao">
+    <label for="pcp-arquivo-quimica">
+      <strong>3. Análise química</strong>
+    </label>
+    <input
+      id="pcp-arquivo-quimica"
+      type="file"
+      accept=".xlsx,.xls"
+    >
+    <p id="pcp-status-quimica" role="status">
+      Nenhum arquivo carregado.
+    </p>
+    <div id="pcp-previa-quimica" class="pcp-previa"></div>
+  </div>
+</section>
+
+<style>
+  #pcp-importacoes {
+    margin: 24px auto;
+    padding: 20px;
+    max-width: 1100px;
+    font-family: Arial, sans-serif;
+    background: #f4f7fa;
+    border: 1px solid #d4dce5;
+    border-radius: 10px;
+  }
+
+  #pcp-importacoes h2 {
+    margin-top: 0;
+    color: #173a5e;
+  }
+
+  #pcp-importacoes .pcp-importacao {
+    margin: 16px 0;
+    padding: 16px;
+    background: white;
+    border: 1px solid #d4dce5;
+    border-radius: 8px;
+  }
+
+  #pcp-importacoes label {
+    display: block;
+    margin-bottom: 10px;
+  }
+
+  #pcp-importacoes input {
+    max-width: 100%;
+  }
+
+  #pcp-importacoes .pcp-previa {
+    overflow-x: auto;
+  }
+
+  #pcp-importacoes table {
+    border-collapse: collapse;
+    min-width: 100%;
+    font-size: 14px;
+  }
+
+  #pcp-importacoes th,
+  #pcp-importacoes td {
+    border: 1px solid #d4dce5;
+    padding: 8px;
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  #pcp-importacoes th {
+    background: #e9f0f7;
+  }
+
+  #pcp-importacoes .pcp-aviso {
+    font-size: 13px;
+    color: #526273;
+  }
+</style>
+
+<script>
+(function () {
+  "use strict";
+
+  // Os dados ficam disponíveis nesta página enquanto ela estiver aberta.
+  // Não substituem os dados de estoque ou regras já existentes no painel.
+  window.pcpPlanilhasImportadas = {
+    vazamento: null,
+    estoque: null,
+    quimica: null
+  };
+
+  // Reaproveita o SheetJS já existente; se necessário, carrega a biblioteca.
+  let carregamentoBiblioteca = null;
+
+  function obterSheetJS() {
+    if (window.XLSX && typeof window.XLSX.read === "function") {
+      return Promise.resolve(window.XLSX);
+    }
+
+    if (carregamentoBiblioteca) {
+      return carregamentoBiblioteca;
+    }
+
+    carregamentoBiblioteca = new Promise(function (resolve, reject) {
+      const script = document.createElement("script");
+
+      script.src =
+        "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js";
+
+      script.onload = function () {
+        if (window.XLSX && typeof window.XLSX.read === "function") {
+          resolve(window.XLSX);
+        } else {
+          reject(new Error("A biblioteca Excel não ficou disponível."));
+        }
+      };
+
+      script.onerror = function () {
+        reject(new Error(
+          "Não foi possível carregar a biblioteca Excel. Verifique a internet."
+        ));
+      };
+
+      document.head.appendChild(script);
+    }).catch(function (erro) {
+      carregamentoBiblioteca = null;
+      throw erro;
+    });
+
+    return carregamentoBiblioteca;
+  }
+
+  function criarCelula(tag, valor) {
+    const celula = document.createElement(tag);
+    celula.textContent = valor == null ? "" : String(valor);
+    return celula;
+  }
+
+  function mostrarPrevia(elemento, linhas) {
+    elemento.replaceChildren();
+
+    if (!linhas.length) {
+      elemento.textContent = "A primeira aba está vazia.";
+      return;
+    }
+
+    const aviso = document.createElement("p");
+    aviso.className = "pcp-aviso";
+    aviso.textContent =
+      "Prévia das primeiras 10 linhas, conforme aparecem na planilha:";
+
+    const tabela = document.createElement("table");
+    const corpo = document.createElement("tbody");
+
+    linhas.slice(0, 10).forEach(function (linha, indice) {
+      const tr = document.createElement("tr");
+
+      // Mostra todas as linhas como dados, pois ainda não sabemos
+      // em qual linha estão os cabeçalhos de cada planilha.
+      const numero = criarCelula("th", indice + 1);
+      numero.scope = "row";
+      tr.appendChild(numero);
+
+      (Array.isArray(linha) ? linha : []).forEach(function (valor) {
+        tr.appendChild(criarCelula("td", valor));
+      });
+
+      corpo.appendChild(tr);
+    });
+
+    tabela.appendChild(corpo);
+    elemento.appendChild(aviso);
+    elemento.appendChild(tabela);
+  }
+
+  function prepararImportacao(tipo) {
+    const campo = document.getElementById("pcp-arquivo-" + tipo);
+    const status = document.getElementById("pcp-status-" + tipo);
+    const previa = document.getElementById("pcp-previa-" + tipo);
+
+    // Evita que uma leitura anterior sobrescreva uma seleção mais recente.
+    let leituraAtual = 0;
+
+    campo.addEventListener("change", async function () {
+      const numeroLeitura = ++leituraAtual;
+      const arquivo = campo.files && campo.files[0];
+
+      window.pcpPlanilhasImportadas[tipo] = null;
+      previa.replaceChildren();
+
+      if (!arquivo) {
+        status.textContent = "Nenhum arquivo carregado.";
+        return;
+      }
+
+      status.textContent = "Carregando arquivo...";
+
+      try {
+        const XLSX = await obterSheetJS();
+        const conteudo = await arquivo.arrayBuffer();
+
+        if (numeroLeitura !== leituraAtual) return;
+
+        const pasta = XLSX.read(conteudo);
+        const nomeAba = pasta.SheetNames[0];
+
+        if (!nomeAba || !pasta.Sheets[nomeAba]) {
+          throw new Error("O arquivo não possui uma aba disponível.");
+        }
+
+        const linhas = XLSX.utils.sheet_to_json(pasta.Sheets[nomeAba], {
+          header: 1,
+          defval: "",
+          raw: false,
+          blankrows: true
+        });
+
+        if (!linhas.length) {
+          throw new Error("A primeira aba está vazia.");
+        }
+
+        window.pcpPlanilhasImportadas[tipo] = {
+          arquivo: arquivo.name,
+          aba: nomeAba,
+          linhas: linhas
+        };
+
+        status.textContent =
+          "Carregado: " + arquivo.name +
+          " | Aba: " + nomeAba +
+          " | Linhas lidas: " + linhas.length + ".";
+
+        mostrarPrevia(previa, linhas);
+      } catch (erro) {
+        if (numeroLeitura !== leituraAtual) return;
+
+        window.pcpPlanilhasImportadas[tipo] = null;
+        previa.replaceChildren();
+
+        status.textContent =
+          "Erro ao carregar: " +
+          (erro && erro.message ? erro.message : "arquivo inválido.");
+      }
+    });
+  }
+
+  ["vazamento", "estoque", "quimica"].forEach(prepararImportacao);
+})();
+</script>
+<!-- FIM: importação das três planilhas do PCP -->
   <section id="regras-pcp" style="background:white;padding:16px;margin:15px;border-radius:8px">
   <h2>Consultar regras por grau</h2>
 
