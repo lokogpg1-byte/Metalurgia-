@@ -403,7 +403,7 @@ mostrar();
     const tabela = document.createElement("table");
     const corpo = document.createElement("tbody");
 
-    linhas.slice(0, 10).forEach(function (linha, indice) {
+    linhas.forEach(function(linha, indice) {
       const tr = document.createElement("tr");
 
       // Mostra todas as linhas como dados, pois ainda não sabemos
