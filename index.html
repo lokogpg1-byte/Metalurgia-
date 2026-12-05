@@ -119,7 +119,7 @@ function mostrar() {
 }
 
 $("busca").addEventListener("input", mostrar);
-8("submit", evento => {
+$("formulario").addEventListener("submit", evento => {
   evento.preventDefault();
   const placa = {
     grau: $("grau").value.trim(),
